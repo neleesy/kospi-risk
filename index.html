@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>KOSPI 꼬리위험 측정기 · 정규분포 vs 실제(ES)</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  :root{
+    --bg:#0E1726; --surface:#16213A; --surface-2:#1C2A47; --line:#27324d;
+    --text:#E6EAF2; --muted:#8A97B1;
+    --theory:#5B7FB0;            /* 정규분포(이론) — 차분한 강철색 */
+    --real:#C9D3E6;              /* 실제 데이터 막대 — 옅은 슬레이트 */
+    --danger:#E5544B;            /* 꼬리 / 위험 */
+    --warn:#E0A33E;              /* 주의 */
+    --safe:#3FB68B;              /* 안전 */
+    --danger-glow:rgba(229,84,75,.22);
+    --font-sans:"Pretendard","Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic","Helvetica Neue",system-ui,-apple-system,"Segoe UI",sans-serif;
+    --font-mono:"SF Mono","JetBrains Mono","Roboto Mono",ui-monospace,Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    background:
+      radial-gradient(1200px 500px at 80% -10%, rgba(91,127,176,.10), transparent 60%),
+      var(--bg);
+    color:var(--text); font-family:var(--font-sans);
+    -webkit-font-smoothing:antialiased; line-height:1.5;
+  }
+  .wrap{max-width:1120px; margin:0 auto; padding:28px 20px 64px;}
+
+  /* ---- Header ---- */
+  .eyebrow{font-family:var(--font-mono); font-size:12px; letter-spacing:.18em;
+    text-transform:uppercase; color:var(--muted);}
+  .title{font-size:clamp(26px,4.4vw,40px); font-weight:800; letter-spacing:-.02em;
+    margin:6px 0 4px; line-height:1.08;}
+  .title .tail{color:var(--danger);}
+  .lede{color:var(--muted); max-width:62ch; font-size:15px;}
+  .src{font-family:var(--font-mono); font-size:12px; color:var(--muted);
+    border:1px solid var(--line); border-radius:999px; padding:6px 12px;
+    display:inline-flex; align-items:center; gap:8px; white-space:nowrap;}
+  .src .dot{width:7px;height:7px;border-radius:50%;background:var(--muted);}
+  .src.live .dot{background:var(--safe);} .src.demo .dot{background:var(--warn);}
+  .head-row{display:flex; justify-content:space-between; align-items:flex-start;
+    gap:16px; flex-wrap:wrap;}
+
+  /* ---- Controls ---- */
+  .controls{display:flex; flex-wrap:wrap; gap:10px; align-items:center;
+    margin:22px 0 18px; padding:14px; background:var(--surface);
+    border:1px solid var(--line); border-radius:14px;}
+  .btn{font-family:var(--font-sans); font-weight:600; font-size:14px;
+    border:1px solid var(--theory); background:rgba(91,127,176,.14); color:var(--text);
+    padding:10px 16px; border-radius:10px; cursor:pointer; transition:.15s;}
+  .btn:hover{background:rgba(91,127,176,.28);}
+  .btn-primary{background:var(--theory); border-color:var(--theory); color:#0b1220;}
+  .btn-primary:hover{filter:brightness(1.08);}
+  .btn-ghost{border-color:var(--line); background:transparent; color:var(--muted);}
+  .btn-ghost:hover{color:var(--text); border-color:var(--theory);}
+  .ctl{display:flex; align-items:center; gap:8px; font-size:13px; color:var(--muted);}
+  select{font-family:var(--font-mono); font-size:13px; color:var(--text);
+    background:var(--surface-2); border:1px solid var(--line); border-radius:8px;
+    padding:8px 10px; cursor:pointer;}
+  .spacer{flex:1 1 auto;}
+  .status{font-family:var(--font-mono); font-size:12.5px; color:var(--muted);
+    margin:-6px 0 18px; min-height:18px;}
+  .status.err{color:var(--danger);} .status.ok{color:var(--safe);}
+
+  /* CSV panel */
+  .csv{display:none; margin:0 0 18px; padding:14px; background:var(--surface);
+    border:1px solid var(--line); border-radius:14px;}
+  .csv.open{display:block;}
+  .csv textarea{width:100%; min-height:120px; resize:vertical; font-family:var(--font-mono);
+    font-size:12.5px; color:var(--text); background:var(--bg); border:1px solid var(--line);
+    border-radius:10px; padding:12px; margin:8px 0;}
+  .csv .hint{font-size:12.5px; color:var(--muted);}
+
+  /* ---- Layout grid ---- */
+  .grid{display:grid; grid-template-columns:1.55fr 1fr; gap:18px;}
+  @media(max-width:860px){ .grid{grid-template-columns:1fr;} }
+  .card{background:var(--surface); border:1px solid var(--line); border-radius:16px;
+    padding:18px 18px 14px;}
+  .card h2{font-size:13px; font-weight:700; letter-spacing:.02em; margin:0 0 2px;}
+  .card .sub{font-size:12px; color:var(--muted); margin:0 0 12px;}
+  .chart-box{position:relative; height:340px;}
+  .chart-box.tall{height:300px;}
+
+  /* ---- Verdict panel ---- */
+  .verdict{display:flex; flex-direction:column; gap:14px;}
+  .grade{display:flex; align-items:center; gap:14px; padding:16px;
+    border-radius:14px; border:1px solid var(--line); background:var(--surface-2);}
+  .lamp{width:44px;height:44px;border-radius:50%; flex:none; position:relative;}
+  .lamp.safe{background:var(--safe); box-shadow:0 0 22px rgba(63,182,139,.5);}
+  .lamp.warn{background:var(--warn); box-shadow:0 0 22px rgba(224,163,62,.5);}
+  .lamp.danger{background:var(--danger); box-shadow:0 0 22px rgba(229,84,75,.55);}
+  .grade .g-label{font-size:11px; color:var(--muted); font-family:var(--font-mono);
+    letter-spacing:.12em; text-transform:uppercase;}
+  .grade .g-val{font-size:22px; font-weight:800; line-height:1.1;}
+  .metrics{display:grid; grid-template-columns:1fr 1fr; gap:10px;}
+  .metric{padding:12px; border:1px solid var(--line); border-radius:12px; background:var(--surface-2);}
+  .metric .m-label{font-size:11px; color:var(--muted); font-family:var(--font-mono);
+    letter-spacing:.04em; display:flex; align-items:center; gap:6px;}
+  .metric .m-label .swatch{width:9px;height:9px;border-radius:2px;}
+  .metric .m-val{font-family:var(--font-mono); font-size:22px; font-weight:700; margin-top:4px;}
+  .metric.gap{grid-column:1 / -1; border-color:rgba(229,84,75,.45);
+    background:linear-gradient(180deg, var(--danger-glow), transparent);}
+  .metric.gap .m-val{color:var(--danger);}
+  .note{font-size:12px; color:var(--muted); line-height:1.5;}
+
+  /* ---- Backtest strip ---- */
+  .strip{margin-top:18px;}
+  .bt-row{display:flex; align-items:center; gap:18px; flex-wrap:wrap;}
+  .bt-count{font-family:var(--font-mono); font-size:40px; font-weight:800; line-height:1;}
+  .bt-text{font-size:13.5px; color:var(--muted); max-width:60ch;}
+  .zone-bar{display:flex; height:12px; border-radius:8px; overflow:hidden;
+    border:1px solid var(--line); margin-top:12px;}
+  .zone-bar span{display:block;}
+  .zone-g{background:var(--safe);} .zone-y{background:var(--warn);} .zone-r{background:var(--danger);}
+  .zone-tick{font-family:var(--font-mono); font-size:11px; color:var(--muted);
+    display:flex; justify-content:space-between; margin-top:5px;}
+
+  /* ---- Explainer ---- */
+  .explain{margin-top:36px;}
+  .explain h3{font-size:18px; font-weight:800; letter-spacing:-.01em; margin:0 0 16px;}
+  .steps{display:grid; grid-template-columns:repeat(3,1fr); gap:14px;}
+  @media(max-width:760px){ .steps{grid-template-columns:1fr;} }
+  .step{padding:16px; border:1px solid var(--line); border-radius:14px; background:var(--surface);}
+  .step .n{font-family:var(--font-mono); font-size:12px; color:var(--theory);
+    letter-spacing:.1em; font-weight:700;}
+  .step h4{font-size:15px; margin:6px 0 6px; font-weight:700;}
+  .step p{font-size:13px; color:var(--muted); margin:0;}
+  .step code{font-family:var(--font-mono); font-size:12px; color:var(--text);
+    background:var(--surface-2); padding:1px 5px; border-radius:5px;}
+
+  footer{margin-top:36px; padding-top:18px; border-top:1px solid var(--line);
+    font-size:12px; color:var(--muted); line-height:1.6;}
+  a{color:var(--theory);}
+
+  @media (prefers-reduced-motion: reduce){ *{animation:none!important; transition:none!important;} }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- HEADER -->
+  <div class="head-row">
+    <div>
+      <div class="eyebrow">Expected Shortfall · 슬라이딩 윈도우 · Traffic Light</div>
+      <h1 class="title">코스피 <span class="tail">꼬리위험</span> 측정기</h1>
+      <p class="lede">정규분포 모델은 폭락을 “수억 년에 한 번”이라 말한다. 같은 데이터에 실제로 일어난 일을 물으면 답이 달라진다. 이 도구는 두 답을 나란히 계산해 그 격차를 위험 신호로 바꾼다.</p>
+    </div>
+    <div id="srcBadge" class="src demo"><span class="dot"></span><span id="srcText">미리보기 데이터</span></div>
+  </div>
+
+  <!-- CONTROLS -->
+  <div class="controls">
+    <button id="liveBtn" class="btn btn-primary">실시간 코스피 불러오기</button>
+    <button id="csvToggle" class="btn">KRX CSV 붙여넣기</button>
+    <button id="demoBtn" class="btn btn-ghost">미리보기 데이터</button>
+    <div class="spacer"></div>
+    <div class="ctl">신뢰수준
+      <select id="conf">
+        <option value="0.95">95%</option>
+        <option value="0.975" selected>97.5%</option>
+        <option value="0.99">99%</option>
+      </select>
+    </div>
+    <div class="ctl">분석 구간(윈도우)
+      <select id="win">
+        <option value="60">60일</option>
+        <option value="125">125일</option>
+        <option value="250" selected>250일</option>
+        <option value="500">500일</option>
+      </select>
+    </div>
+  </div>
+  <div id="status" class="status"></div>
+
+  <!-- CSV PANEL -->
+  <div id="csvPanel" class="csv">
+    <div class="hint">KRX 정보데이터시스템에서 받은 일별 종가를 붙여넣으세요. <code>날짜, 종가</code> 형식 또는 종가 한 줄씩 모두 인식합니다(쉼표·따옴표 자동 처리).</div>
+    <textarea id="csvText" placeholder="2005-01-03, 895.92&#10;2005-01-04, 901.69&#10;..."></textarea>
+    <button id="csvLoad" class="btn btn-primary">이 데이터로 분석</button>
+  </div>
+
+  <!-- MAIN GRID -->
+  <div class="grid">
+    <!-- HERO: distribution -->
+    <div class="card">
+      <h2>수익률 분포 — 이론 곡선 vs 실제</h2>
+      <p class="sub" id="distSub">최근 250거래일 일별 로그수익률. 곡선은 정규분포 예측, 막대는 실제 빈도. 붉은 구간이 손실 꼬리(하위 2.5%)다.</p>
+      <div class="chart-box"><canvas id="distChart"></canvas></div>
+    </div>
+
+    <!-- VERDICT -->
+    <div class="card verdict">
+      <h2>위험 판정</h2>
+      <div class="grade">
+        <div id="lamp" class="lamp warn"></div>
+        <div>
+          <div class="g-label">현재 위험 등급</div>
+          <div id="gradeVal" class="g-val">—</div>
+        </div>
+      </div>
+      <div class="metrics">
+        <div class="metric">
+          <div class="m-label"><span class="swatch" style="background:var(--theory)"></span>정규분포 ES</div>
+          <div id="mNormES" class="m-val">—</div>
+        </div>
+        <div class="metric">
+          <div class="m-label"><span class="swatch" style="background:var(--danger)"></span>실제 ES</div>
+          <div id="mHistES" class="m-val">—</div>
+        </div>
+        <div class="metric gap">
+          <div class="m-label">팻테일 격차 — 정규분포가 숨긴 손실</div>
+          <div id="mGap" class="m-val">—</div>
+        </div>
+      </div>
+      <p class="note" id="verdictNote">ES(Expected Shortfall)는 손실이 경계선을 넘은 “그 너머”의 평균 손실이다. VaR이 침묵하는 꼬리의 크기를 잡아낸다.</p>
+    </div>
+  </div>
+
+  <!-- HISTORY -->
+  <div class="card strip">
+    <h2>위험의 역사 — 롤링 ES 추이</h2>
+    <p class="sub">날짜마다 윈도우를 하루씩 굴리며 다시 계산한 ES. 정규분포는 평온기에 위험을 낮게 잡지만, 실제 ES는 위기에서 솟구친다. 두 선의 벌어짐이 곧 꼬리위험이다.</p>
+    <div class="chart-box tall"><canvas id="histChart"></canvas></div>
+  </div>
+
+  <!-- BACKTEST -->
+  <div class="card strip">
+    <h2>모델 검증 — 백테스팅 신호등</h2>
+    <p class="sub">바젤이 정한 방식: 최근 250일 중 실제 손실이 정규분포 VaR 추정치를 넘은 “예외”를 센다. 많을수록 정규분포 모델을 믿을 수 없다는 뜻이다.</p>
+    <div class="bt-row">
+      <div id="btCount" class="bt-count">—</div>
+      <div class="bt-text" id="btText">데이터를 불러오면 예외 횟수가 계산됩니다.</div>
+    </div>
+    <div class="zone-bar"><span class="zone-g" style="width:40%"></span><span class="zone-y" style="width:20%"></span><span class="zone-r" style="width:40%"></span></div>
+    <div class="zone-tick"><span>녹색 0–4</span><span>노랑 5–9</span><span>빨강 10+</span></div>
+    <p class="note" style="margin-top:12px">표준 구간 값은 99%·250일 기준으로 정의돼 있어, 다른 신뢰수준에서는 참고용 지표로 본다.</p>
+  </div>
+
+  <!-- EXPLAINER -->
+  <section class="explain">
+    <h3>이 모델이 도는 방식</h3>
+    <div class="steps">
+      <div class="step">
+        <div class="n">01 · 분포 가정을 버린다</div>
+        <h4>역사적 시뮬레이션</h4>
+        <p>종모양 곡선을 씌우지 않고, 실제로 일어난 수익률(팻테일 포함)을 그대로 분포로 쓴다. <code>rₜ = ln(Pₜ/Pₜ₋₁)</code></p>
+      </div>
+      <div class="step">
+        <div class="n">02 · VaR 대신 ES</div>
+        <h4>꼬리의 평균을 구한다</h4>
+        <p>하위 2.5% 경계(VaR)를 넘은 손실들의 평균이 ES다. 경계가 아니라 “넘어선 뒤 얼마나 잃는가”를 본다. 바젤 III의 방향.</p>
+      </div>
+      <div class="step">
+        <div class="n">03 · 신호등으로 판정</div>
+        <h4>검증 + 위험 표시</h4>
+        <p>예외 횟수로 모델을 검증(녹/노/빨)하고, 실제 ES를 과거 사분위수와 견줘 안전·주의·위험으로 표시한다.</p>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    데이터 출처: 실시간 모드는 Yahoo Finance(<code>^KS11</code>)를 시도하며, 브라우저 보안(CORS)에 막히면 붙여넣은 KRX 데이터 또는 미리보기 데이터로 동작합니다. 이 도구는 교육·탐구용이며 투자 판단의 근거가 아닙니다.<br>
+    정규분포 ES 공식: <code>ES = μ − σ·φ(z)/(1−α)</code> · 역사적 ES: 하위 (1−α) 분위 이하 수익률의 평균.
+  </footer>
+
+</div>
+
+<script>
+/* =========================================================
+   1) 통계 유틸
+   ========================================================= */
+function normPdfStd(z){ return Math.exp(-0.5*z*z)/Math.sqrt(2*Math.PI); }
+function normPdf(x,mu,s){ const z=(x-mu)/s; return normPdfStd(z)/s; }
+// Acklam 역정규누적분포(Φ⁻¹)
+function invNormCdf(p){
+  const a=[-3.969683028665376e+01,2.209460984245205e+02,-2.759285104469687e+02,1.383577518672690e+02,-3.066479806614716e+01,2.506628277459239e+00];
+  const b=[-5.447609879822406e+01,1.615858368580409e+02,-1.556989798598866e+02,6.680131188771972e+01,-1.328068155288572e+01];
+  const c=[-7.784894002430293e-03,-3.223964580411365e-01,-2.400758277161838e+00,-2.549732539343734e+00,4.374664141464968e+00,2.938163982698783e+00];
+  const d=[7.784695709041462e-03,3.224671290700398e-01,2.445134137142996e+00,3.754408661907416e+00];
+  const pl=0.02425, ph=1-pl; let q,r;
+  if(p<pl){q=Math.sqrt(-2*Math.log(p));return (((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5])/((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1);}
+  if(p<=ph){q=p-0.5;r=q*q;return (((((a[0]*r+a[1])*r+a[2])*r+a[3])*r+a[4])*r+a[5])*q/(((((b[0]*r+b[1])*r+b[2])*r+b[3])*r+b[4])*r+1);}
+  q=Math.sqrt(-2*Math.log(1-p));return -(((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5])/((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1);
+}
+function mean(a){ return a.reduce((s,x)=>s+x,0)/a.length; }
+function stdev(a){ const m=mean(a); return Math.sqrt(a.reduce((s,x)=>s+(x-m)*(x-m),0)/(a.length-1)); }
+function quantile(sortedAsc,p){ const i=p*(sortedAsc.length-1),lo=Math.floor(i),hi=Math.ceil(i);
+  return lo===hi?sortedAsc[lo]:sortedAsc[lo]+(sortedAsc[hi]-sortedAsc[lo])*(i-lo); }
+const pct=x=>(x*100).toFixed(2)+"%";
+
+/* =========================================================
+   2) 핵심 모델
+   ========================================================= */
+function logReturns(prices){
+  const r=[]; for(let i=1;i<prices.length;i++){ if(prices[i]>0&&prices[i-1]>0) r.push(Math.log(prices[i]/prices[i-1])); }
+  return r;
+}
+// 한 구간(window)의 VaR/ES — 정규 vs 실제
+function windowRisk(win, alpha){
+  const mu=mean(win), s=stdev(win), z=invNormCdf(alpha);
+  const normVaR=mu - z*s;
+  const normES =mu - s*normPdfStd(z)/(1-alpha);
+  const sorted=[...win].sort((a,b)=>a-b);
+  const histVaR=quantile(sorted, 1-alpha);
+  const tail=sorted.filter(x=>x<=histVaR);
+  const histES=tail.length? mean(tail) : histVaR;
+  return {mu,s,normVaR,normES,histVaR,histES};
+}
+// 롤링 ES 시계열
+function rollingES(rets, W, alpha){
+  const out=[]; for(let t=W;t<=rets.length;t++){ const w=rets.slice(t-W,t);
+    const r=windowRisk(w,alpha); out.push({i:t-1, normES:r.normES, histES:r.histES}); }
+  return out;
+}
+// 백테스팅: 최근 250일, 직전 W일로 추정한 정규 VaR을 실제 손실이 넘긴 횟수
+function backtest(rets, W, alpha){
+  const z=invNormCdf(alpha); const T=250; let ex=0, tested=0;
+  const start=Math.max(W, rets.length-T);
+  for(let t=start;t<rets.length;t++){ const w=rets.slice(t-W,t);
+    const VaR=mean(w)-z*stdev(w); if(rets[t]<VaR) ex++; tested++; }
+  return {ex,tested};
+}
+// 사분위수 기반 위험 등급
+function gradeFromRolling(roll, currentHistES){
+  const losses=roll.map(p=>-p.histES).sort((a,b)=>a-b); // 손실(양수)
+  const q1=quantile(losses,0.25), q3=quantile(losses,0.75);
+  const cur=-currentHistES;
+  if(cur<q1) return {key:"safe", label:"안전", q1,q3,cur};
+  if(cur<q3) return {key:"warn", label:"주의", q1,q3,cur};
+  return {key:"danger", label:"위험", q1,q3,cur};
+}
+
+/* =========================================================
+   3) 데이터 소스 — 미리보기 생성기 / CSV / 실시간
+   ========================================================= */
+// 시드 난수
+function mulberry32(seed){ return function(){ let t=seed+=0x6D2B79F5; t=Math.imul(t^t>>>15,t|1); t^=t+Math.imul(t^t>>>7,t|61); return ((t^t>>>14)>>>0)/4294967296; }; }
+// 팻테일을 가진 미리보기(데모) 종가 생성 — 실제 코스피가 아님
+function makeDemo(){
+  const rnd=mulberry32(20050103); const n=3000; const prices=[1000]; const dates=[];
+  const base=new Date(2005,0,3);
+  // 정규 두 개의 혼합(평온/격동) + 군집 + 위기 주입으로 팻테일 재현
+  const crashAt={400:-0.072, 950:-0.1117, 951:-0.061, 1600:-0.058, 2100:-0.0877, 2101:-0.052, 2650:-0.061};
+  let vol=0.009;
+  for(let i=1;i<n;i++){
+    vol=0.85*vol+0.15*(0.009+ (rnd()<0.04?0.02:0)); // 느슨한 변동성 군집
+    let g=Math.sqrt(-2*Math.log(rnd()))*Math.cos(2*Math.PI*rnd());
+    let r=0.0002 + (rnd()<0.08? g*0.025 : g*vol);
+    if(crashAt[i]!==undefined) r=crashAt[i];
+    prices.push(prices[i-1]*Math.exp(r));
+  }
+  for(let i=0;i<n;i++){ const d=new Date(base); d.setDate(d.getDate()+Math.floor(i*1.45)); dates.push(d); }
+  return {prices, dates, name:"미리보기 데이터 · 팻테일 시뮬레이션"};
+}
+// CSV/텍스트 파싱 — 날짜,종가 또는 값 한 줄씩 (천단위 콤마·따옴표 자동 처리)
+function parseCSV(text){
+  const prices=[], dates=[];
+  for(const raw of text.split(/\r?\n/)){
+    const line=raw.trim();
+    if(!line || !/\d/.test(line)) continue;          // 헤더·빈 줄 건너뜀
+    // 날짜 토큰 추출
+    const dm=line.match(/\d{4}[-./]\d{1,2}[-./]\d{1,2}/) || line.match(/\b\d{8}\b/);
+    const dateTok=dm ? dm[0] : null;
+    // 날짜를 떼어낸 나머지에서 숫자만 추출 (1,234.56 형태 허용)
+    let rest=line; if(dateTok) rest=rest.replace(dateTok,"");
+    const nums=(rest.match(/-?\d[\d,]*(\.\d+)?/g)||[])
+      .map(s=>parseFloat(s.replace(/,/g,"")))
+      .filter(v=>!isNaN(v));
+    if(!nums.length) continue;
+    prices.push(nums[nums.length-1]);                 // 마지막 숫자 = 종가
+    let d=null;
+    if(dateTok){ const iso=dateTok.length===8 ? dateTok.replace(/(\d{4})(\d{2})(\d{2})/,"$1-$2-$3") : dateTok.replace(/[./]/g,"-"); d=new Date(iso); }
+    dates.push(d);
+  }
+  // 종가인지 수익률인지 자동 판별
+  const sorted=[...prices].sort((a,b)=>a-b);
+  const med=sorted[Math.floor(sorted.length/2)] || 0;
+  if(Math.abs(med)<1){ // 이미 수익률 → 가상 종가로 환산
+    const px=[100]; for(const r of prices) px.push(px[px.length-1]*Math.exp(r));
+    return {prices:px, dates:dates.length?[null,...dates]:[], name:"붙여넣은 데이터(수익률)"};
+  }
+  return {prices, dates, name:"붙여넣은 KRX 데이터"};
+}
+// 실시간 데이터 — 1순위: 같은 도메인의 Vercel 프록시(/api/kospi). 막히면 직접 시도로 폴백.
+async function fetchLive(){
+  const tryJson=async(u)=>{ const c=new AbortController(); const id=setTimeout(()=>c.abort(),9000);
+    const res=await fetch(u,{signal:c.signal}); clearTimeout(id); if(!res.ok) throw new Error("HTTP "+res.status); return res.json(); };
+  // 1) Vercel 프록시 (배포 시 동작, CORS 없음)
+  try{
+    const j=await tryJson("/api/kospi?range=max&interval=1d");
+    if(j && j.prices && j.prices.length){
+      return { prices:j.prices, dates:(j.dates||[]).map(t=>new Date(t)), name:"실시간 · "+(j.source||"프록시")+" (^KS11)" };
+    }
+  }catch(e){ /* 프록시 없음(로컬/미배포) → 직접 시도 */ }
+  // 2) 프록시가 없을 때: 야후 직접 + 공개 프록시 (브라우저 CORS로 막힐 수 있음)
+  const url="https://query1.finance.yahoo.com/v8/finance/chart/%5EKS11?range=max&interval=1d";
+  let json;
+  try{ json=await tryJson(url); }
+  catch(e){ json=await tryJson("https://api.allorigins.win/raw?url="+encodeURIComponent(url)); }
+  const r=json.chart.result[0]; const ts=r.timestamp, cl=r.indicators.quote[0].close;
+  const prices=[], dates=[];
+  for(let i=0;i<ts.length;i++){ if(cl[i]!=null){ prices.push(cl[i]); dates.push(new Date(ts[i]*1000)); } }
+  return {prices, dates, name:"실시간 · Yahoo Finance (^KS11)"};
+}
+
+/* =========================================================
+   4) 화면 그리기
+   ========================================================= */
+let distChart, histChart;
+const $=id=>document.getElementById(id);
+
+function setSource(mode, text){
+  const b=$("srcBadge"); b.className="src "+(mode==="live"?"live":mode==="csv"?"":"demo");
+  $("srcText").textContent=text;
+}
+function setStatus(msg, cls=""){ const s=$("status"); s.textContent=msg||""; s.className="status "+cls; }
+
+function render(data){
+  const alpha=parseFloat($("conf").value);
+  const W=parseInt($("win").value,10);
+  const rets=logReturns(data.prices);
+  if(rets.length<W+10){ setStatus("데이터가 분석 구간보다 적습니다. 더 긴 데이터를 넣거나 윈도우를 줄여보세요.","err"); return; }
+
+  const win=rets.slice(-W);
+  const r=windowRisk(win, alpha);
+  const roll=rollingES(rets, W, alpha);
+  const bt=backtest(rets, W, alpha);
+  const g=gradeFromRolling(roll, r.histES);
+  const confLabel=(alpha*100).toFixed(alpha===0.975?1:0)+"%";
+
+  // --- 지표 패널 ---
+  $("mNormES").textContent=pct(r.normES);
+  $("mHistES").textContent=pct(r.histES);
+  const gap=r.normES - r.histES; // 양수: 실제가 더 나쁨
+  $("mGap").textContent=(gap>0?"+":"")+pct(gap)+" 더 큼";
+  $("lamp").className="lamp "+g.key;
+  $("gradeVal").textContent=g.label;
+  $("verdictNote").innerHTML=`신뢰수준 ${confLabel}, 최근 ${W}일 기준. 실제 ES는 정규분포 ES보다 <b style="color:var(--danger)">${pct(Math.abs(gap))}</b>만큼 손실을 더 크게 본다 — 이 차이가 정규분포가 숨겨온 꼬리위험이다.`;
+  $("distSub").textContent=`최근 ${W}거래일 일별 로그수익률. 곡선은 정규분포 예측, 막대는 실제 빈도. 붉은 구간이 손실 꼬리(하위 ${((1-alpha)*100).toFixed(1)}%)다.`;
+
+  // --- 백테스팅 ---
+  $("btCount").textContent=bt.ex+"회";
+  const zone=bt.ex<=4?["녹색","var(--safe)"]:bt.ex<=9?["노랑","var(--warn)"]:["빨강","var(--danger)"];
+  $("btCount").style.color=zone[1];
+  $("btText").innerHTML=`최근 ${bt.tested}일 중 실제 손실이 정규분포 VaR을 넘은 날이 <b>${bt.ex}회</b>. <b style="color:${zone[1]}">${zone[0]} 구간</b> — ${bt.ex<=4?"정규분포 모델이 그럭저럭 들어맞는다.":bt.ex<=9?"모델이 위험을 과소평가하기 시작한다.":"정규분포 모델은 신뢰할 수 없다. 실제 손실이 가정을 자주 벗어난다."}`;
+
+  drawDist(win, r, alpha);
+  drawHist(roll, data.dates, rets.length, W);
+}
+
+function drawDist(win, r, alpha){
+  const bins=41;
+  const lo=Math.min(...win), hi=Math.max(...win);
+  const bw=(hi-lo)/bins;
+  const centers=[], counts=new Array(bins).fill(0);
+  for(let i=0;i<bins;i++) centers.push(lo+bw*(i+0.5));
+  win.forEach(x=>{ let k=Math.floor((x-lo)/bw); if(k>=bins)k=bins-1; if(k<0)k=0; counts[k]++; });
+  // 정규 예측 빈도 = pdf * N * bw  (탐구의 NORM.DIST 방식과 동일)
+  const norm=centers.map(c=>normPdf(c, r.mu, r.s)*win.length*bw);
+  const barColors=centers.map(c=> c<=r.histVaR ? "rgba(229,84,75,.85)" : "rgba(201,211,230,.55)");
+
+  const labels=centers.map(c=>(c*100).toFixed(1));
+  if(distChart) distChart.destroy();
+  distChart=new Chart($("distChart"),{
+    data:{ labels,
+      datasets:[
+        {type:"bar", label:"실제 빈도", data:counts, backgroundColor:barColors, borderWidth:0, barPercentage:1, categoryPercentage:1, order:2},
+        {type:"line", label:"정규분포 예측", data:norm, borderColor:"#5B7FB0", borderWidth:2.5, pointRadius:0, tension:.35, order:1}
+      ]},
+    options:{ responsive:true, maintainAspectRatio:false, animation:{duration:500},
+      plugins:{ legend:{labels:{color:"#8A97B1", font:{family:"var(--font-mono)",size:11}, boxWidth:12}},
+        tooltip:{callbacks:{title:i=>"수익률 "+i[0].label+"%"}} },
+      scales:{
+        x:{ ticks:{color:"#8A97B1", maxTicksLimit:9, callback:function(v){return this.getLabelForValue(v)+"%";}, font:{size:10}}, grid:{color:"rgba(39,50,77,.5)"}, title:{display:true,text:"일별 로그수익률",color:"#8A97B1",font:{size:11}} },
+        y:{ ticks:{color:"#8A97B1", font:{size:10}}, grid:{color:"rgba(39,50,77,.5)"}, title:{display:true,text:"거래일 수",color:"#8A97B1",font:{size:11}} }
+      } },
+    plugins:[{ id:"esLine", afterDraw(c){
+      const xa=c.scales.x, ya=c.scales.y;
+      const toX=val=>{ // 값(수익률) → 픽셀: 라벨이 % 문자열이므로 보간
+        const v=val*100; const arr=c.data.labels.map(Number);
+        let idx=0; for(let i=0;i<arr.length-1;i++){ if(v>=arr[i]&&v<=arr[i+1]){idx=i+(v-arr[i])/(arr[i+1]-arr[i]);break;} if(v<arr[0]){idx=0;} if(v>arr[arr.length-1]){idx=arr.length-1;} }
+        return xa.getPixelForValue(Math.round(idx));
+      };
+      const ctx=c.ctx;
+      [["VaR", r.histVaR, "#E0A33E"],["ES", r.histES, "#E5544B"]].forEach(([lab,val,col])=>{
+        const x=toX(val); ctx.save(); ctx.strokeStyle=col; ctx.lineWidth=1.5; ctx.setLineDash([4,3]);
+        ctx.beginPath(); ctx.moveTo(x,ya.top); ctx.lineTo(x,ya.bottom); ctx.stroke();
+        ctx.setLineDash([]); ctx.fillStyle=col; ctx.font="11px var(--font-mono)"; ctx.textAlign="center";
+        ctx.fillText(lab, x, ya.top-4); ctx.restore();
+      });
+    }}]
+  });
+}
+
+function drawHist(roll, dates, n, W){
+  const labels=roll.map(p=>{ const d=dates&&dates[p.i]; return d&&!isNaN(d)? (d.getFullYear()+"."+String(d.getMonth()+1).padStart(2,"0")) : String(p.i); });
+  const normES=roll.map(p=>p.normES*100), histES=roll.map(p=>p.histES*100);
+  if(histChart) histChart.destroy();
+  histChart=new Chart($("histChart"),{
+    type:"line",
+    data:{ labels, datasets:[
+      {label:"정규분포 ES", data:normES, borderColor:"#5B7FB0", backgroundColor:"transparent", borderWidth:2, pointRadius:0, tension:.2},
+      {label:"실제 ES", data:histES, borderColor:"#E5544B", backgroundColor:"rgba(229,84,75,.10)", borderWidth:2, pointRadius:0, fill:true, tension:.2}
+    ]},
+    options:{ responsive:true, maintainAspectRatio:false, animation:{duration:500},
+      interaction:{mode:"index",intersect:false},
+      plugins:{ legend:{labels:{color:"#8A97B1", font:{size:11}, boxWidth:12}},
+        tooltip:{callbacks:{label:i=>i.dataset.label+": "+i.formattedValue+"%"}} },
+      scales:{
+        x:{ ticks:{color:"#8A97B1", maxTicksLimit:10, font:{size:10}}, grid:{display:false} },
+        y:{ ticks:{color:"#8A97B1", callback:v=>v+"%", font:{size:10}}, grid:{color:"rgba(39,50,77,.5)"}, title:{display:true,text:"일일 ES (음수=손실)",color:"#8A97B1",font:{size:11}} }
+      } }
+  });
+}
+
+/* =========================================================
+   5) 이벤트 연결
+   ========================================================= */
+let current=null;
+function load(data, mode){ current=data; setSource(mode, data.name); render(data); }
+
+$("liveBtn").addEventListener("click", async ()=>{
+  setStatus("실시간 코스피 데이터를 불러오는 중…");
+  $("liveBtn").disabled=true; $("liveBtn").textContent="불러오는 중…";
+  try{
+    const d=await fetchLive();
+    load(d,"live"); setStatus("실시간 데이터 "+d.prices.length+"일치를 불러왔습니다.","ok");
+  }catch(e){
+    setStatus("실시간 호출이 브라우저 보안(CORS)에 막혔습니다. 아래 ‘KRX CSV 붙여넣기’로 실제 데이터를 넣거나 미리보기로 확인하세요. (배포 후 프록시를 붙이면 해결됩니다)","err");
+  }finally{ $("liveBtn").disabled=false; $("liveBtn").textContent="실시간 코스피 불러오기"; }
+});
+$("csvToggle").addEventListener("click", ()=> $("csvPanel").classList.toggle("open"));
+$("csvLoad").addEventListener("click", ()=>{
+  const t=$("csvText").value;
+  if(!t.trim()){ setStatus("CSV 내용을 붙여넣어 주세요.","err"); return; }
+  try{ const d=parseCSV(t); if(d.prices.length<30) throw new Error("too few");
+    load(d,"csv"); setStatus("붙여넣은 데이터 "+d.prices.length+"일치를 분석했습니다.","ok");
+  }catch(e){ setStatus("데이터를 읽지 못했습니다. ‘날짜, 종가’ 형식 또는 종가 한 줄씩으로 확인해 주세요.","err"); }
+});
+$("demoBtn").addEventListener("click", ()=>{ load(makeDemo(),"demo"); setStatus(""); });
+$("conf").addEventListener("change", ()=> current&&render(current));
+$("win").addEventListener("change", ()=> current&&render(current));
+
+// 첫 로드: 미리보기 데이터로 즉시 동작
+load(makeDemo(),"demo");
+</script>
+</body>
+</html>
