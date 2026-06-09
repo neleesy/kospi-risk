@@ -3,18 +3,18 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>KOSPI 꼬리위험 측정기 · 정규분포 vs 실제(ES)</title>
+<title>KOSPI 팻테일 리스크 모델</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <style>
   :root{
-    --bg:#0E1726; --surface:#16213A; --surface-2:#1C2A47; --line:#27324d;
-    --text:#E6EAF2; --muted:#8A97B1;
-    --theory:#5B7FB0;            /* 정규분포(이론) — 차분한 강철색 */
-    --real:#C9D3E6;              /* 실제 데이터 막대 — 옅은 슬레이트 */
-    --danger:#E5544B;            /* 꼬리 / 위험 */
-    --warn:#E0A33E;              /* 주의 */
-    --safe:#3FB68B;              /* 안전 */
-    --danger-glow:rgba(229,84,75,.22);
+    --bg:#05060B; --surface:#0C0E18; --surface-2:#11131F; --line:rgba(255,255,255,.10);
+    --text:#EEF1F8; --muted:#8A92AC;
+    --theory:#4DA3FF;            /* 정규분포(이론) — 네온 블루 */
+    --real:#AEB6CC;              /* 실제 데이터 막대 기본색 */
+    --danger:#FF3D6E;            /* 꼬리 / 위험 — 네온 핑크레드 */
+    --warn:#FFC23D;              /* 주의 — 네온 옐로 */
+    --safe:#34F5A0;             /* 안전 — 네온 민트 */
+    --danger-glow:rgba(255,61,110,.30);
     --font-sans:"Pretendard","Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic","Helvetica Neue",system-ui,-apple-system,"Segoe UI",sans-serif;
     --font-mono:"SF Mono","JetBrains Mono","Roboto Mono",ui-monospace,Menlo,Consolas,monospace;
   }
@@ -22,7 +22,9 @@
   html,body{margin:0;padding:0;}
   body{
     background:
-      radial-gradient(1200px 500px at 80% -10%, rgba(91,127,176,.10), transparent 60%),
+      radial-gradient(900px 420px at 15% -8%, rgba(255,61,110,.12), transparent 60%),
+      radial-gradient(900px 420px at 85% -8%, rgba(77,163,255,.12), transparent 60%),
+      radial-gradient(720px 380px at 50% -4%, rgba(52,245,160,.07), transparent 60%),
       var(--bg);
     color:var(--text); font-family:var(--font-sans);
     -webkit-font-smoothing:antialiased; line-height:1.5;
@@ -32,8 +34,12 @@
   /* ---- Header ---- */
   .eyebrow{font-family:var(--font-mono); font-size:12px; letter-spacing:.18em;
     text-transform:uppercase; color:var(--muted);}
-  .title{font-size:clamp(26px,4.4vw,40px); font-weight:800; letter-spacing:-.02em;
-    margin:6px 0 4px; line-height:1.08;}
+  .title{font-size:clamp(26px,4.6vw,44px); font-weight:800; letter-spacing:-.02em;
+    margin:6px 0 8px; line-height:1.08;
+    background:linear-gradient(92deg,#FF3D6E,#FF9A3D,#FFD23D,#34F5A0,#2FE0E0,#4DA3FF,#B06DFF);
+    -webkit-background-clip:text; background-clip:text;
+    color:transparent; -webkit-text-fill-color:transparent;
+    filter:drop-shadow(0 0 16px rgba(120,170,255,.28));}
   .title .tail{color:var(--danger);}
   .lede{color:var(--muted); max-width:62ch; font-size:15px;}
   .src{font-family:var(--font-mono); font-size:12px; color:var(--muted);
@@ -89,9 +95,9 @@
   .grade{display:flex; align-items:center; gap:14px; padding:16px;
     border-radius:14px; border:1px solid var(--line); background:var(--surface-2);}
   .lamp{width:44px;height:44px;border-radius:50%; flex:none; position:relative;}
-  .lamp.safe{background:var(--safe); box-shadow:0 0 22px rgba(63,182,139,.5);}
-  .lamp.warn{background:var(--warn); box-shadow:0 0 22px rgba(224,163,62,.5);}
-  .lamp.danger{background:var(--danger); box-shadow:0 0 22px rgba(229,84,75,.55);}
+  .lamp.safe{background:var(--safe); box-shadow:0 0 26px rgba(52,245,160,.6);}
+  .lamp.warn{background:var(--warn); box-shadow:0 0 26px rgba(255,194,61,.6);}
+  .lamp.danger{background:var(--danger); box-shadow:0 0 26px rgba(255,61,110,.6);}
   .grade .g-label{font-size:11px; color:var(--muted); font-family:var(--font-mono);
     letter-spacing:.12em; text-transform:uppercase;}
   .grade .g-val{font-size:22px; font-weight:800; line-height:1.1;}
@@ -101,7 +107,7 @@
     letter-spacing:.04em; display:flex; align-items:center; gap:6px;}
   .metric .m-label .swatch{width:9px;height:9px;border-radius:2px;}
   .metric .m-val{font-family:var(--font-mono); font-size:22px; font-weight:700; margin-top:4px;}
-  .metric.gap{grid-column:1 / -1; border-color:rgba(229,84,75,.45);
+  .metric.gap{grid-column:1 / -1; border-color:rgba(255,61,110,.5);
     background:linear-gradient(180deg, var(--danger-glow), transparent);}
   .metric.gap .m-val{color:var(--danger);}
   .note{font-size:12px; color:var(--muted); line-height:1.5;}
@@ -135,6 +141,17 @@
     font-size:12px; color:var(--muted); line-height:1.6;}
   a{color:var(--theory);}
 
+  /* ---- Neon polish ---- */
+  body::before{ content:""; position:fixed; top:0; left:0; right:0; height:3px; z-index:20;
+    background:linear-gradient(90deg,#FF3D6E,#FF7A3D,#FFC23D,#34F5A0,#2FE0E0,#4DA3FF,#B06DFF);
+    box-shadow:0 0 18px rgba(120,170,255,.45);}
+  .btn-primary{box-shadow:0 0 22px rgba(77,163,255,.35);}
+  .metric .m-val{text-shadow:0 0 16px rgba(255,255,255,.10);}
+  .metric.gap .m-val{text-shadow:0 0 22px rgba(255,61,110,.45);}
+  .grade .g-val{text-shadow:0 0 16px rgba(255,255,255,.12);}
+  .bt-count{text-shadow:0 0 22px currentColor;}
+  .card{box-shadow:0 0 0 1px rgba(255,255,255,.02), 0 16px 40px -28px rgba(0,0,0,.9);}
+
   @media (prefers-reduced-motion: reduce){ *{animation:none!important; transition:none!important;} }
 </style>
 </head>
@@ -145,8 +162,8 @@
   <div class="head-row">
     <div>
       <div class="eyebrow">Expected Shortfall · 슬라이딩 윈도우 · Traffic Light</div>
-      <h1 class="title">코스피 <span class="tail">꼬리위험</span> 측정기</h1>
-      <p class="lede">정규분포 모델은 폭락을 “수억 년에 한 번”이라 말한다. 같은 데이터에 실제로 일어난 일을 물으면 답이 달라진다. 이 도구는 두 답을 나란히 계산해 그 격차를 위험 신호로 바꾼다.</p>
+      <h1 class="title">KOSPI 팻테일 리스크 모델</h1>
+      <p class="lede">코스피 일별 데이터로 손실 위험을 측정하는 도구. 정규분포 모델과 실제 데이터의 손실 위험(VaR·ES)을 나란히 계산해 꼬리위험(둘의 격차)을 잡아내고, 위험의 시간 추이와 모델 신뢰도(백테스팅)를 신호등 등급으로 보여준다. 실시간 코스피를 불러오거나 직접 KRX 데이터를 넣어 분석할 수 있다.</p>
     </div>
     <div id="srcBadge" class="src demo"><span class="dot"></span><span id="srcText">미리보기 데이터</span></div>
   </div>
@@ -295,7 +312,13 @@ const pct=x=>(x*100).toFixed(2)+"%";
    2) 핵심 모델
    ========================================================= */
 function logReturns(prices){
-  const r=[]; for(let i=1;i<prices.length;i++){ if(prices[i]>0&&prices[i-1]>0) r.push(Math.log(prices[i]/prices[i-1])); }
+  const r=[];
+  for(let i=1;i<prices.length;i++){
+    if(prices[i]>0 && prices[i-1]>0){
+      const lr=Math.log(prices[i]/prices[i-1]);
+      if(Math.abs(lr) <= 0.20) r.push(lr);   // 하루 ±20% 넘는 값은 데이터 오류로 보고 제외 (코스피 서킷브레이커 한계)
+    }
+  }
   return r;
 }
 // 한 구간(window)의 VaR/ES — 정규 vs 실제
@@ -439,7 +462,7 @@ function render(data){
   $("lamp").className="lamp "+g.key;
   $("gradeVal").textContent=g.label;
   $("verdictNote").innerHTML=`신뢰수준 ${confLabel}, 최근 ${W}일 기준. 실제 ES는 정규분포 ES보다 <b style="color:var(--danger)">${pct(Math.abs(gap))}</b>만큼 손실을 더 크게 본다 — 이 차이가 정규분포가 숨겨온 꼬리위험이다.`;
-  $("distSub").textContent=`최근 ${W}거래일 일별 로그수익률. 곡선은 정규분포 예측, 막대는 실제 빈도. 붉은 구간이 손실 꼬리(하위 ${((1-alpha)*100).toFixed(1)}%)다.`;
+  $("distSub").textContent=`최근 ${W}거래일 일별 로그수익률. 막대는 실제 빈도, 흰 곡선은 정규분포 예측. 점선(VaR·ES) 왼쪽이 손실 꼬리(하위 ${((1-alpha)*100).toFixed(1)}%)다.`;
 
   // --- 백테스팅 ---
   $("btCount").textContent=bt.ex+"회";
@@ -460,7 +483,11 @@ function drawDist(win, r, alpha){
   win.forEach(x=>{ let k=Math.floor((x-lo)/bw); if(k>=bins)k=bins-1; if(k<0)k=0; counts[k]++; });
   // 정규 예측 빈도 = pdf * N * bw  (탐구의 NORM.DIST 방식과 동일)
   const norm=centers.map(c=>normPdf(c, r.mu, r.s)*win.length*bw);
-  const barColors=centers.map(c=> c<=r.histVaR ? "rgba(229,84,75,.85)" : "rgba(201,211,230,.55)");
+  const barColors=centers.map((c,idx)=>{
+    const hue=(idx/(bins-1))*278;            // 0(빨강)~278(보라) 스펙트럼 — 사진의 무지개 스파이크
+    const tail=c<=r.histVaR;                  // 손실 꼬리는 더 밝고 진하게
+    return `hsla(${hue.toFixed(0)}, 95%, ${tail?62:56}%, ${tail?0.95:0.58})`;
+  });
 
   const labels=centers.map(c=>(c*100).toFixed(1));
   if(distChart) distChart.destroy();
@@ -468,7 +495,7 @@ function drawDist(win, r, alpha){
     data:{ labels,
       datasets:[
         {type:"bar", label:"실제 빈도", data:counts, backgroundColor:barColors, borderWidth:0, barPercentage:1, categoryPercentage:1, order:2},
-        {type:"line", label:"정규분포 예측", data:norm, borderColor:"#5B7FB0", borderWidth:2.5, pointRadius:0, tension:.35, order:1}
+        {type:"line", label:"정규분포 예측", data:norm, borderColor:"#EAF1FF", borderWidth:3, pointRadius:0, tension:.35, order:1}
       ]},
     options:{ responsive:true, maintainAspectRatio:false, animation:{duration:500},
       plugins:{ legend:{labels:{color:"#8A97B1", font:{family:"var(--font-mono)",size:11}, boxWidth:12}},
@@ -485,7 +512,7 @@ function drawDist(win, r, alpha){
         return xa.getPixelForValue(Math.round(idx));
       };
       const ctx=c.ctx;
-      [["VaR", r.histVaR, "#E0A33E"],["ES", r.histES, "#E5544B"]].forEach(([lab,val,col])=>{
+      [["VaR", r.histVaR, "#FFC23D"],["ES", r.histES, "#FF3D6E"]].forEach(([lab,val,col])=>{
         const x=toX(val); ctx.save(); ctx.strokeStyle=col; ctx.lineWidth=1.5; ctx.setLineDash([4,3]);
         ctx.beginPath(); ctx.moveTo(x,ya.top); ctx.lineTo(x,ya.bottom); ctx.stroke();
         ctx.setLineDash([]); ctx.fillStyle=col; ctx.font="11px var(--font-mono)"; ctx.textAlign="center";
@@ -498,21 +525,63 @@ function drawDist(win, r, alpha){
 function drawHist(roll, dates, n, W){
   const labels=roll.map(p=>{ const d=dates&&dates[p.i]; return d&&!isNaN(d)? (d.getFullYear()+"."+String(d.getMonth()+1).padStart(2,"0")) : String(p.i); });
   const normES=roll.map(p=>p.normES*100), histES=roll.map(p=>p.histES*100);
+
+  // 주요 폭락 사건 — 데이터 기간 안에 들어오면 그래프에 작게 표시
+  const EVENTS=[
+    {date:"2007-08-16", label:"서브프라임"},
+    {date:"2008-10-24", label:"리먼 사태"},
+    {date:"2011-08-08", label:"美 신용강등"},
+    {date:"2015-08-24", label:"중국 쇼크"},
+    {date:"2020-03-19", label:"코로나"},
+    {date:"2022-09-26", label:"긴축 약세장"}
+  ];
+  const eventMarks=[];
+  if(dates && dates.length && roll.length){
+    const firstD=dates[roll[0].i], lastD=dates[roll[roll.length-1].i];
+    if(firstD && lastD && !isNaN(firstD) && !isNaN(lastD)){
+      for(const ev of EVENTS){
+        const t=new Date(ev.date).getTime();
+        if(t<firstD.getTime() || t>lastD.getTime()) continue;   // 기간 밖이면 표시 안 함
+        let idx=-1;
+        for(let k=0;k<roll.length;k++){ const d=dates[roll[k].i]; if(d && !isNaN(d) && d.getTime()>=t){ idx=k; break; } }
+        if(idx>0) eventMarks.push({x:idx, label:ev.label});
+      }
+    }
+  }
+
   if(histChart) histChart.destroy();
   histChart=new Chart($("histChart"),{
     type:"line",
     data:{ labels, datasets:[
-      {label:"정규분포 ES", data:normES, borderColor:"#5B7FB0", backgroundColor:"transparent", borderWidth:2, pointRadius:0, tension:.2},
-      {label:"실제 ES", data:histES, borderColor:"#E5544B", backgroundColor:"rgba(229,84,75,.10)", borderWidth:2, pointRadius:0, fill:true, tension:.2}
+      {label:"정규분포 ES", data:normES, borderColor:"#4DA3FF", backgroundColor:"transparent", borderWidth:2, pointRadius:0, tension:.2},
+      {label:"실제 ES", data:histES, borderColor:"#FF3D6E", backgroundColor:"rgba(255,61,110,.12)", borderWidth:2, pointRadius:0, fill:true, tension:.2}
     ]},
     options:{ responsive:true, maintainAspectRatio:false, animation:{duration:500},
+      layout:{padding:{top:22}},
       interaction:{mode:"index",intersect:false},
       plugins:{ legend:{labels:{color:"#8A97B1", font:{size:11}, boxWidth:12}},
         tooltip:{callbacks:{label:i=>i.dataset.label+": "+i.formattedValue+"%"}} },
       scales:{
         x:{ ticks:{color:"#8A97B1", maxTicksLimit:10, font:{size:10}}, grid:{display:false} },
-        y:{ ticks:{color:"#8A97B1", callback:v=>v+"%", font:{size:10}}, grid:{color:"rgba(39,50,77,.5)"}, title:{display:true,text:"일일 ES (음수=손실)",color:"#8A97B1",font:{size:11}} }
-      } }
+        y:{ ticks:{color:"#8A97B1", callback:v=>v+"%", font:{size:10}}, grid:{color:"rgba(255,255,255,.06)"}, title:{display:true,text:"일일 ES (음수=손실)",color:"#8A97B1",font:{size:11}} }
+      } },
+    plugins:[{ id:"crashEvents", afterDatasetsDraw(c){
+      if(!eventMarks.length) return;
+      const xa=c.scales.x, ya=c.scales.y, ctx=c.ctx;
+      eventMarks.forEach((m,i)=>{
+        const x=xa.getPixelForValue(m.x);
+        ctx.save();
+        ctx.strokeStyle="rgba(255,255,255,.30)"; ctx.lineWidth=1; ctx.setLineDash([3,3]);
+        ctx.beginPath(); ctx.moveTo(x, ya.top); ctx.lineTo(x, ya.bottom); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.font="10px sans-serif"; ctx.textAlign="center"; ctx.textBaseline="top";
+        const w=ctx.measureText(m.label).width;
+        const yLab=ya.top - 18 + (i%2)*10;          // 두 줄 높이로 번갈아 — 겹침 방지
+        ctx.fillStyle="rgba(5,6,11,.80)"; ctx.fillRect(x-w/2-4, yLab-1, w+8, 13);
+        ctx.fillStyle="rgba(238,241,248,.92)"; ctx.fillText(m.label, x, yLab);
+        ctx.restore();
+      });
+    }}]
   });
 }
 
